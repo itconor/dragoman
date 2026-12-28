@@ -33,7 +33,7 @@ another port, name that port in `ZYXEL_PROTECT`, e.g. `ZYXEL_PROTECT=3,5-7`. A c
 whole, with the reason in the log.
 
 As the uplink never leaves a VLAN, one that you delete in UniFi, or take off the uplink there, has to be taken off it on the switch's own
-page. Until then every config is refused.
+page. Until then every config is refused. The same goes for an uplink that is untagged in more than one VLAN, which UniFi cannot express.
 
 ## What it sets
 

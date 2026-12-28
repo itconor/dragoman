@@ -40,7 +40,7 @@ READING = frozenset({("POST", "/login.cgi"), ("GET", "/logout.html"), ("GET", "/
 WRITING = frozenset({("POST", "/vlan_new.cgi"), ("POST", "/vlan_del.cgi"), ("POST", "/pvid_set.cgi")})
 PAGE_MAX = 1024 * 1024   # bytes of one page; the real ones are a few KB
 PORT_MAX = 16            # more than any GS1200 has
-ODD = (*polled.ERRORS, LookupError)   # LookupError: an answer of another shape
+ODD = (*polled.ERRORS, LookupError, TypeError)   # the last two: an answer of another shape
 SENT, RECEIVED = (1, 2, 3), (6, 7, 8, 10)   # the columns of Stats that the switch's own page adds up
 LETTERS = string.ascii_letters + string.digits
 
@@ -59,12 +59,13 @@ def scramble(password):
 
 def value(page, name):
     """The value of `var name = ...;` in a data file: a string, a number or a list. ValueError when it is not there."""
-    m = re.search(rf"\bvar\s+{name}\s*=\s*('[^'\n]*'|-?\d+|\[.*?\])\s*;", page, re.DOTALL)
+    # Without "=" in the list: else each start on a page of "var x = [var x = [" is searched to the end of the page.
+    m = re.search(rf"\bvar\s+{name}\s*=\s*('[^'\n]*'|-?\d+|\[[^=]*?\])\s*;", page)
     if not m:
         raise ValueError(f"no {name} in the data: not a GS1200 this backend knows")
     try:
         return ast.literal_eval(m[1])
-    except (SyntaxError, ValueError):
+    except (SyntaxError, ValueError, MemoryError, RecursionError):   # the last two: nested too deep
         raise ValueError(f"{name} in the data is not readable: not a GS1200 this backend knows") from None
 
 
@@ -177,6 +178,9 @@ def refusals(want, live, raw, uplink, protect=frozenset()):
         out.append(f"port {uplink} is the uplink and its untagged VLAN would change from {have.native} to {w.native}")
     if have.tagged - w.tagged:
         out.append(f"port {uplink} is the uplink and would leave VLAN {sorted(have.tagged - w.tagged)}")
+    more = sorted(v for v, (m, t) in raw.vlans.items() if (m & ~t) >> uplink - 1 & 1 and v != have.native)
+    if more:
+        out.append(f"port {uplink} is the uplink and is also untagged in VLAN {more}, which UniFi cannot express: change it on the switch")
     out += portcfg.protected(want, live, protect, "ZYXEL_PROTECT")
     if raw.lag:
         out.append("the switch has a link aggregation, which the agent does not manage")

@@ -1,11 +1,13 @@
 """The Zyxel GS1200 backend (agent/zyxel.py, docs/zyxel.md), against a small web server that answers as a GS1200-8 does:
 one login at a time, known by a cookie, system_data.js without one, the login page for anything else asked without one,
 and changes that are kept at once."""
+import contextlib
 import copy
 import http.server
 import os
 import tempfile
 import threading
+import time
 import unittest
 import urllib.parse
 from unittest import mock
@@ -178,6 +180,21 @@ class Zyxel(unittest.TestCase):
         with self.assertRaises(ValueError):
             zyxel.scramble("!" * 40)
 
+    def test_a_hostile_page(self):
+        """Its time grew with the square of its size."""
+        for piece in ("var pvids = [", "var pvids = ['", "var pvids = [1]", "var pvids = '", "var pvids ", "var ", "[", "] "):
+            for start in ("", "var pvids = ["):
+                with self.subTest(piece, start=start):
+                    page = start + piece * (zyxel.PAGE_MAX // len(piece))
+                    began = time.process_time()
+                    with contextlib.suppress(ValueError):
+                        zyxel.value(page, "pvids")
+                    self.assertLess(time.process_time() - began, 5)
+
+    def test_a_list_nested_too_deep(self):
+        for deep in ("-" * 200000 + "1", "[" * 5000 + "]" * 5000):
+            with self.assertRaisesRegex(ValueError, "not readable"):
+                zyxel.value(f"var pvids = [{deep}];", "pvids")
 
     # --- changing VLANs ---------------------------------------------------------------------------------------
     NETS = [(1, "untagged"), (51, "exclude"), (60, "exclude")]
@@ -249,6 +266,27 @@ class Zyxel(unittest.TestCase):
             self.assertIs(b.apply(cfg({**self.SAME, 7: {"@2": "tagged"}}, self.NETS)), False)
         self.assertTrue(self.switch.writes)
         self.assertEqual((self.switch.vlans, self.switch.pvids), before)
+
+    def test_undoes_when_a_value_after_a_change_has_another_type(self):
+        b = self.ready()
+        before, real = (copy.deepcopy(self.switch.vlans), list(self.switch.pvids)), zyxel.value
+        odd = [True]      # the first read of the PVIDs after the change
+
+        def value(page, name):
+            if name == "pvids" and self.switch.writes and odd:
+                return [None] * odd.pop() * 8
+            return real(page, name)
+        with mock.patch.object(zyxel, "value", value):
+            self.assertIs(b.apply(cfg({**self.SAME, 7: {"@2": "tagged"}}, self.NETS)), False)
+        self.assertEqual((odd, len(self.switch.writes)), ([], 2))
+        self.assertEqual((self.switch.vlans, self.switch.pvids), before)
+
+    def test_an_uplink_untagged_in_a_second_vlan(self):
+        b = self.ready()
+        self.switch.vlans[70] = (0x80, 0)
+        self.refuses(b, self.SAME, r"also untagged in VLAN \[70\]")
+        self.NETS = [*self.NETS, (70, "exclude")]
+        self.refuses(b, {**self.SAME, 8: {"@2": "tagged", "@4": "tagged"}}, r"also untagged in VLAN \[70\]")
 
     def test_first_config_is_held_until_it_matches(self):
         b = self.make(APPLY="1")
