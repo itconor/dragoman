@@ -13,8 +13,86 @@ your UniFi gear.
 > Unofficial community project, not affiliated with or endorsed by Ubiquiti Inc. It contains no Ubiquiti firmware, binaries
 > or code ([`NOTICE`](NOTICE)).
 
-[Does it work with my switch?](#does-it-work-with-my-switch) · [Before you run it](#before-you-run-it) ·
+[Zyxel GS1200](#zyxel-gs1200-quick-start) · [Does it work with my switch?](#does-it-work-with-my-switch) · [Before you run it](#before-you-run-it) ·
 [Quick start](#quick-start) · [Features](#features) · [Help wanted](#help-wanted)
+
+> **This is a fork of [wmcparla/dragoman](https://github.com/wmcparla/dragoman) that adds the Zyxel GS1200.** All the other
+> switches, and nearly all of the code, are the original author's work. For any switch but the GS1200, use the original.
+
+## Zyxel GS1200 quick start
+
+See a Zyxel GS1200 in UniFi and set its VLANs there. The switch keeps its own firmware: nothing is flashed, and you don't open it.
+You need a computer that is always on and runs Docker, such as a NAS, a Raspberry Pi or a server.
+
+| | GS1200-8 | GS1200-5 |
+|---|---|---|
+| Ports, link, speed, packets, uptime | Works | Not tried |
+| VLANs: untagged (native) and tagged | Works | Not tried |
+| Clients, traffic rates, port names, port on or off, link aggregation | No | No |
+
+It runs on one real GS1200-8 with firmware V2.00(ABME.2)C0. Other firmware may differ.
+
+> **Read this first**
+> - **A VLAN change is kept at once.** The switch has no separate save, so turning it off and on does not bring back a mistake. If you
+>   lock yourself out, the way back is a port that still reaches the switch, or a factory reset.
+> - **Write down your VLANs first**, from the switch's own VLAN page.
+> - The agent never takes a VLAN off the uplink or changes its untagged one. Every other port is yours to get right, or to lock with
+>   `ZYXEL_PROTECT`.
+> - The computer that runs this, and your UniFi controller, must reach the switch **through its uplink port**.
+> - The switch lets one user in at a time. Log out of its web page when you are done, or the agent cannot read it.
+
+**1. Get the files**
+
+```sh
+git clone https://github.com/itconor/dragoman.git
+cd dragoman
+cp -r examples my-switch && cd my-switch
+cp zyxel.env switch.env
+```
+
+**2. Fill in your details**
+
+- `switch.env`: `ZYXEL_HOST` is the switch's address and `ZYXEL_UPLINK` the port that leads to your router. Change the last three
+  bytes of `DEVICE_MAC` to something of your own, and never change them again.
+- `gs1200.yaml`: your UniFi controller's IP address in `INFORM_URL`.
+- `secrets/switch.env`: a new file with one line, the switch's password: `ZYXEL_PW=...`
+
+**3. Start it**
+
+```sh
+chmod 600 secrets/switch.env
+docker compose -f gs1200.yaml up -d
+docker compose -f gs1200.yaml logs -f
+```
+
+The log should name your switch: `zyxel: 192.168.1.3 is a GS1200-8 on firmware ...`
+
+**4. Adopt it.** It appears in UniFi as a USW-Lite-8-PoE. It has no PoE; that is just the 8-port model it poses as.
+
+**5. Make UniFi match the switch.** In UniFi, set each port's native and tagged VLANs to what the switch has now. Until they match,
+the log says `first push: HOLDING` and lists every difference. Nothing has been changed so far.
+
+**6. Turn changes on.** Once the log shows only what you expect, set `ZYXEL_APPLY=1` in `switch.env` and run the `up -d` command again.
+Try a port with nothing plugged in first.
+
+To only look, and never change anything, set `ZYXEL_READ_ONLY=1` instead. To update, run `git pull` in the clone, then
+`docker compose -f gs1200.yaml up -d --force-recreate` in `my-switch`.
+
+**When something is wrong**
+
+| The log says | What to do |
+|---|---|
+| `somebody else is logged in` | Log out of the switch's web page, or wait five minutes |
+| `refused the login` | Check `ZYXEL_PW`. The agent tries again after ten minutes, or when you restart it |
+| `first push: HOLDING` | Step 5: UniFi and the switch differ |
+| `NOT SENT ... is the uplink and would leave VLAN` | Take that VLAN off the uplink on the switch's own page, then log out |
+
+[The Zyxel guide](docs/zyxel.md) has the details. Got a GS1200-5, or other firmware? Please open an
+[issue](https://github.com/itconor/dragoman/issues) and say whether it works.
+
+---
+
+*The rest of this page is the original project's README.*
 
 ## Does it work with my switch?
 

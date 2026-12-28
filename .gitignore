@@ -10,3 +10,6 @@ switch/dist/
 /secrets/
 /state/
 /*.env
+
+# A copy of examples/ with your own settings and password
+/my-switch/

@@ -1,0 +1,22 @@
+# One Zyxel GS1200 (the README's "Zyxel GS1200 quick start"). It runs the published image with this repository's agent/ over
+# it, as the image itself does not have the Zyxel driver yet. Keep this folder inside the clone: agent/ is found from here.
+services:
+  dragoman:
+    image: ghcr.io/wmcparla/dragoman:0.23.0
+    restart: unless-stopped
+    read_only: true                 # all state is in /state
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    env_file: [./switch.env, ./secrets/switch.env]
+    environment:
+      INFORM_URL: http://192.0.2.1:8080/inform   # your controller, by IP address
+      DEVICE_SSH_PORT: "2222"       # an unprivileged port inside the container
+    volumes:
+      - ../agent:/app:ro
+      - state:/state                # the adoption: keep it across upgrades
+    logging:
+      driver: local
+      options: {max-size: 10m, max-file: "3"}
+
+volumes:
+  state:
